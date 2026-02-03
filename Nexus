@@ -1,0 +1,108 @@
+from flask import Flask, render_template_string, request, redirect, session
+from flask_session import Session
+import sqlite3
+import random
+
+app = Flask(__name__)
+app.secret_key = "supersecretkey"  # Required for session
+app.config["SESSION_TYPE"] = "filesystem"
+Session(app)
+
+# Connect to SQLite database (persistent storage)
+conn = sqlite3.connect("nexus_core_messages.db", check_same_thread=False)
+c = conn.cursor()
+
+# Create messages table if it doesn't exist
+c.execute("""
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    message TEXT NOT NULL,
+    color TEXT NOT NULL
+)
+""")
+conn.commit()
+
+# HTML template for Nexus Core Bulletin Board
+HTML_PAGE = """
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Nexus Core Bulletin Board</title>
+    <style>
+        body { 
+            font-family: Arial; 
+            text-align: center; 
+            background: linear-gradient(120deg, #84fab0, #8fd3f4, #c2e9fb); 
+            background-size: 600% 600%;
+            animation: gradient 20s ease infinite;
+        }
+        @keyframes gradient {
+            0% {background-position:0% 50%;}
+            50% {background-position:100% 50%;}
+            100% {background-position:0% 50%;}
+        }
+        h1 { color: #fff; margin-top: 20px; text-shadow: 2px 2px 4px #000; }
+        form { margin-top: 20px; }
+        input[type=text] { padding: 5px; width: 200px; margin: 5px; border-radius: 5px; border: none; }
+        input[type=submit] { padding: 5px 10px; border-radius: 5px; border: none; cursor: pointer; }
+        .message { padding: 10px; margin: 10px auto; width: 60%; border-radius: 12px; color: white; font-weight: bold; box-shadow: 2px 2px 8px #555; }
+    </style>
+</head>
+<body>
+    <h1>Nexus Core Bulletin Board</h1>
+
+    {% if not username %}
+    <form method="POST">
+        <input type="text" name="username" placeholder="Enter your username" required>
+        <input type="submit" value="Start">
+    </form>
+    {% else %}
+    <p>Welcome, <strong>{{ username }}</strong>!</p>
+    <form method="POST">
+        <input type="text" name="message" placeholder="Type your message here" required>
+        <input type="submit" value="Post">
+    </form>
+    {% endif %}
+
+    <h2>Messages:</h2>
+    {% for msg in messages %}
+        <div class="message" style="background-color: {{ msg[3] }};">
+            {{ msg[1] }}: {{ msg[2] }}
+        </div>
+    {% endfor %}
+</body>
+</html>
+"""
+
+# Function to generate random bright colors
+def random_color():
+    colors = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22", "#1abc9c", "#e84393"]
+    return random.choice(colors)
+
+@app.route("/", methods=["GET", "POST"])
+def home():
+    username = session.get("username")
+    
+    # Set username once
+    if not username and request.method == "POST" and request.form.get("username"):
+        session["username"] = request.form.get("username")
+        return redirect("/")
+    
+    # Post messages
+    if username and request.method == "POST" and request.form.get("message"):
+        message = request.form.get("message")
+        color = random_color()
+        c.execute("INSERT INTO messages (username, message, color) VALUES (?, ?, ?)",
+                  (username, message, color))
+        conn.commit()
+        return redirect("/")
+    
+    # Fetch all messages
+    c.execute("SELECT * FROM messages ORDER BY id DESC")
+    all_messages = c.fetchall()
+    
+    return render_template_string(HTML_PAGE, messages=all_messages, username=username)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)
